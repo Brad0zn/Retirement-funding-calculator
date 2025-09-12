@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Retirement Funding Calculator</title>
+  <style>
+    :root{
+      --navy:#12284e; --navy-700:#0e2142; --blue:#1f3b82; --teal:#10bcd6;
+      --bg:#f5f7fb; --card:#ffffff; --muted:#6b7280; --border:#e6e8ef;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg);color:#111827;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    .wrap{max-width:1200px;margin:28px auto;padding:0 16px}
+    .panel{background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 1px 1px rgba(0,0,0,.03)}
+    .panel-head{background:var(--navy);color:#fff;border-radius:12px 12px 0 0;padding:12px 16px;font-weight:600;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between}
+    .panel-body{padding:16px}
+    .grid{display:grid;gap:14px}
+    @media(min-width:980px){.grid{grid-template-columns:1fr 1fr}}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    .field{position:relative}
+    .unit{position:absolute;right:10px;top:35px;color:var(--muted);font-size:12px}
+    input[type="number"],input[type="text"],select{width:100%;padding:12px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px}
+    .no-print{ /* marker to hide in PDF */ }
+
+    /* Left currency prefix */
+    .input-affix{display:flex;align-items:center;gap:6px}
+    .input-affix .prefix{color:var(--muted);font-size:14px;flex:0 0 auto}
+    .input-affix input{flex:1 1 auto}
+
+    .kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;min-height:70px;transition:background .2s,color .2s,border-color .2s}
+    .tile .t{font-size:12px;color:var(--muted)} .tile .v{font-weight:600}
+
+    /* Status pill */
+    .pill{
+      display:inline-block;
+      padding:8px 16px;
+      border-radius:999px;
+      font-size:16px;
+      font-weight:700;
+      text-align:center;
+      min-width:120px;
+      line-height:1;
+      -webkit-print-color-adjust:exact; print-color-adjust:exact;
+    }
+    .good{ background:#c6f0cc; color:#0f6b26; border:2px solid #0f6b26; }
+    .warn{ background:#f8d7da; color:#b42318; border:2px solid #b42318; }
+
+    /* Colour states for shortfall/surplus tiles */
+    .tile.green-box{ background:#e8f5e9; color:#1c7f33; border-color:#c8e6c9; }
+    .tile.red-box{ background:#fdecea; color:#b42318; border-color:#f5c6c6; }
+    .tile.green-box .t{ color:#1c7f33 } .tile.red-box .t{ color:#b42318 }
+
+    .legend{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0;color:#6b7280;font-size:12px}
+
+    .results-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+    .figures{line-height:1.4} .figures .label{color:#6b7280;font-size:12px}
+
+    .pos{color:#1c7f33} .neg{color:#b42318}
+
+    /* Taller bar chart container */
+    .chart-wrap{ width:100%; height:360px; }
+    .chart-wrap canvas{ width:100% !important; height:100% !important; display:block; }
+
+    /* PRINT — Inputs page 1, Results page 2, Key Stats page 3; hide buttons */
+    @media print {
+      @page { size: A4; margin: 10mm; }
+      .wrap{max-width:100%;margin:0;padding:0}
+      .panel-head{padding:10px 12px}
+      .panel-body{padding:12px}
+      .grid{grid-template-columns:1fr 1fr !important; gap:10px}
+      .kpis{grid-template-columns:1fr 1fr; gap:10px}
+      .tile{padding:10px;min-height:auto}
+      input, select{padding:8px 8px;font-size:12px}
+      label{font-size:11px}
+      .chart-wrap{height:420px} /* PDF chart height */
+      .page-break{ page-break-before: always; break-before: page; }
+      .panel{ break-inside: avoid; }
+      .no-print { display:none !important; } /* hide Download button & verdict pill in PDF */
+      .print-break { page-break-before: always; break-before: page; } /* force Key Stats to new PDF page */
+      *{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <div class="wrap">
+    <!-- INPUTS PANEL (Page 1 in PDF) -->
+    <section class="panel">
+      <div class="panel-head">
+        <span>RETIREMENT FUNDING CALCULATOR</span>
+        <div class="no-print" style="display:flex;align-items:center;gap:8px">
+          <button id="dlPdf" style="font-size:12px;padding:6px 10px;border-radius:6px;border:1px solid #2a3b60;background:#1f3b82;color:#fff">Download PDF</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="grid">
+          <div class="field">
+            <label>Current Age</label>
+            <input type="number" id="age" value="34" min="18" max="80">
+          </div>
+
+          <div class="field">
+            <label>Retirement Age</label>
+            <input type="number" id="retireAge" value="65" min="40" max="80">
+            <span class="unit">years</span>
+          </div>
+
+          <div class="field">
+            <label>Longevity (Plan to age)</label>
+            <input type="number" id="longevityAge" value="95" min="60" max="120">
+            <span class="unit">years</span>
+          </div>
+
+          <div class="field">
+            <label>Current Retirement Savings (today)</label>
+            <div class="input-affix">
+              <span class="prefix">R</span>
+              <input type="number" id="currentSavings" value="250000" step="1000">
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Monthly Contribution (today)</label>
+            <div class="input-affix">
+              <span class="prefix">R</span>
+              <input type="number" id="monthlyContribution" value="5000" step="100">
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Contribution Escalation (nominal)</label>
+            <input type="number" id="contribEscalation" value="5" step="0.5">
+            <span class="unit">%</span>
+          </div>
+
+          <div class="field">
+            <label>Gross Salary (annual, today)</label>
+            <div class="input-affix">
+              <span class="prefix">R</span>
+              <input type="number" id="grossSalary" value="600000" step="5000">
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Salary Growth (nominal p.a.)</label>
+            <input type="number" id="salaryGrowth" value="5" step="0.5">
+            <span class="unit">%</span>
+          </div>
+
+          <div class="field">
+            <label>Target Income at Retirement</label>
+            <input type="number" id="targetPct" value="75" step="1">
+            <span class="unit">% of final salary</span>
+          </div>
+
+          <div class="field">
+            <label>Return pre-retirement (nominal p.a.)</label>
+            <input type="number" id="preNom" value="10" step="0.5">
+            <span class="unit">%</span>
+          </div>
+
+          <div class="field">
+            <label>Return in retirement (nominal p.a.)</label>
+            <input type="number" id="postNom" value="7" step="0.5">
+            <span class="unit">%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESULTS PANEL (Page 2 in PDF) -->
+    <section class="panel page-break" style="margin-top:18px">
+      <div class="panel-head">
+        <span>INVESTMENT RESULTS</span>
+        <div class="no-print" style="display:flex;align-items:center;gap:12px">
+          <span id="verdict" class="pill">—</span>
+        </div>
+      </div>
+      <div class="panel-body" id="results">
+        <div id="err" style="display:none;background:#fff7e6;border:1px solid #f5d7a1;color:#6b4e00;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:13px"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <div class="figures">
+            <div style="font-weight:600;margin-bottom:4px">End Balance (future value at retirement): <span id="endBalance">—</span></div>
+            <div class="label">Starting Balance + Contributions: <span id="totalPrincipal">—</span></div>
+            <div class="label">Total Growth: <span id="totalInterest">—</span></div>
+          </div>
+        </div>
+
+        <!-- Always-visible charts -->
+        <div id="chartsWrap">
+          <div class="results-header">
+            <div style="width:220px;height:220px"><canvas id="pie"></canvas></div>
+            <div class="legend" id="sgLegend"></div>
+          </div>
+          <div style="margin-top:12px">
+            <div class="chart-wrap">
+              <canvas id="stackedBar"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- KEY STATS (starts a new PDF page only) -->
+        <div class="print-break"></div>
+        <h4 style="margin:16px 0 6px">Key Stats</h4>
+        <div class="kpis">
+          <div class="tile"><div class="t">Projected retirement value (Future value)</div><div class="v" id="nestEgg">—</div></div>
+          <div class="tile">
+            <div class="t">Required retirement capital (Future value – includes 5% annual inflation to retirement income)</div>
+            <div class="v" id="requiredCap">—</div>
+          </div>
+          <div class="tile" id="shortfallTile"><div class="t">Shortfall/Surplus (Future value)</div><div class="v" id="gap">—</div></div>
+          <div class="tile"><div class="t">Years to retirement</div><div class="v" id="yrsToRet">—</div></div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;margin-bottom:6px">
+          <h4 style="margin:0">Retirement split (Optional 1/3 lump sum, 2/3 annuity)</h4>
+        </div>
+        <div class="kpis">
+          <div class="tile"><div class="t">1/3 lump sum (future value)</div><div class="v" id="oneThirdGross">—</div></div>
+          <div class="tile"><div class="t">2/3 annuity capital (future value)</div><div class="v" id="twoThirdCap">—</div></div>
+        </div>
+
+        <h4 style="margin:12px 0 6px">Required monthly contribution</h4>
+        <div class="kpis">
+          <div class="tile">
+            <div class="t">Required monthly (first year, nominal)</div>
+            <div class="v" id="needMonthly">—</div>
+            <div class="t" id="needMonthlyPct">—</div>
+          </div>
+          <div class="tile" id="addMonthlyTile">
+            <div class="t">Additional monthly contribution (Over and above current contribution)</div>
+            <div class="v" id="addMonthly">—</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    window.addEventListener('DOMContentLoaded', function(){
+      let barChart = null, pieChart = null;
+
+      const fmtCur = (n)=>{ try{ return new Intl.NumberFormat('en-ZA',{style:'currency',currency:'ZAR',maximumFractionDigits:0}).format(isFinite(n)?n:0); }catch(e){ const v = isFinite(n)?n:0; return 'R ' + Math.round(v).toString(); } };
+      const el = id=> document.getElementById(id);
+
+      function parseNum(val){
+        if (val === undefined || val === null) return 0;
+        let s = String(val).trim();
+        s = s.replace(/[\s\u00A0\u202F]/g, '');
+        if (s.includes(',') && s.includes('.')) s = s.replace(/,/g, '');
+        else if (s.includes(',') && !s.includes('.')) s = s.replace(/,/g, '.');
+        const num = parseFloat(s);
+        return Number.isFinite(num) ? num : 0;
+      }
+
+      function getVals(){
+        const age = parseNum(el('age').value), retireAge = parseNum(el('retireAge').value), longevityAge = parseNum(el('longevityAge').value);
+        const yrsTo = Math.max(Math.floor(retireAge - age), 0);
+        const yrsIn = Math.max(Math.floor(longevityAge - retireAge), 0);
+        const currentSavings = parseNum(el('currentSavings').value);
+        const mContrib = parseNum(el('monthlyContribution').value);
+        const gNom = parseNum(el('contribEscalation').value)/100, salary = parseNum(el('grossSalary').value), salNom = parseNum(el('salaryGrowth').value)/100;
+        const targetPct = parseNum(el('targetPct').value)/100, preN = parseNum(el('preNom').value)/100, postN = parseNum(el('postNom').value)/100;
+        return {yrsTo,yrsIn,currentSavings,mContrib,gNom,salary,salNom,targetPct,preN,postN};
+      }
+
+      // Monthly simulation (start-of-month contribs, annual escalation) with yearly snapshots
+      function simulateMonthly(v){
+        const months = v.yrsTo * 12;
+        const r_m = Math.pow(1 + v.preN, 1/12) - 1;
+        let balance = v.currentSavings;
+        let contribSum = 0;
+        let mContrib = v.mContrib;
+
+        const years=[], contribs=[], interest=[], lump=[];
+        for(let m=1; m<=months; m++){
+          balance += mContrib;
+          contribSum += mContrib;
+          balance *= (1 + r_m);
+          if (m % 12 === 0 && m < months) mContrib *= (1 + v.gNom);
+          if (m % 12 === 0){
+            const yr = m/12;
+            years.push(yr);
+            lump.push(v.currentSavings);
+            contribs.push(contribSum);
+            interest.push(Math.max(balance - (v.currentSavings + contribSum), 0));
+          }
+        }
+        return {balance, contribSum, years, contribs, interest, lump, r_m};
+      }
+
+      function renderCharts(series, gap){
+        if (typeof Chart === 'undefined') return;
+        const isSurplus = gap >= 0;
+        const sgColor = isSurplus ? '#a3d9a5' : '#f7a6a6';
+        const sgLabel = isSurplus ? 'Surplus' : 'Gap';
+
+        // Bar chart
+        const ctxB = document.getElementById('stackedBar').getContext('2d');
+        const labels = series.years.map((y)=> y.toString());
+        const sgSeries = Array.from({length:labels.length}, (_,i)=> i===labels.length-1 ? Math.abs(gap) : 0);
+
+        if (barChart) try{barChart.destroy();}catch(e){}
+        barChart = new Chart(ctxB, {
+          type:'bar',
+          data:{ labels, datasets:[
+            {label:'Starting Balance', data:series.lump, backgroundColor:'#0b1b35'},
+            {label:'Contributions', data:series.contribs, backgroundColor:'#243f78'},
+            {label:'Growth', data:series.interest, backgroundColor:'#10bcd6'},
+            {label:sgLabel, data:sgSeries, backgroundColor:sgColor}
+          ]},
+          options:{ responsive:true, maintainAspectRatio:false,
+            scales:{ x:{ stacked:true }, y:{ stacked:true, ticks:{ callback:(v)=> new Intl.NumberFormat('en-ZA',{style:'currency',currency:'ZAR',maximumFractionDigits:0}).format(v) } } },
+            plugins:{ legend:{ display:false } }
+          }
+        });
+
+        // Pie chart
+        const ctxP = document.getElementById('pie').getContext('2d');
+        if (pieChart) try{pieChart.destroy();}catch(e){}
+        pieChart = new Chart(ctxP, {
+          type:'pie',
+          data:{ labels:['Growth','Contributions','Starting Balance', sgLabel], datasets:[{
+            data:[ series.interest.at(-1) || 0, series.contribs.at(-1) || 0, series.lump.at(-1) || 0, Math.abs(gap) ],
+            backgroundColor:['#10bcd6','#243f78','#0b1b35', sgColor]
+          }]},
+          options:{ responsive:true, maintainAspectRatio:false, plugins:{ 
+            legend:{ position:'bottom', labels:{ usePointStyle:true, boxWidth:10, padding:8 } }
+          } }
+        });
+      }
+
+      function calc(){
+        try{
+          const v = getVals();
+          const sim = simulateMonthly(v);
+
+          const nestEgg = sim.balance;
+          const totalPrincipal = v.currentSavings + sim.contribSum;
+          const totalGrowth = Math.max(nestEgg - totalPrincipal, 0);
+
+          // Required capital (growing annuity with 5% income escalation)
+          const finalSalary = v.salary * Math.pow(1+v.salNom, v.yrsTo);
+          const reqIncome = finalSalary * v.targetPct;
+          const incomeEsc = 0.05;
+          const i = v.postN, g = incomeEsc;
+          const reqCap = (i <= g)
+            ? reqIncome * (Math.max(v.yrsIn,0))
+            : reqIncome * (1 - Math.pow((1 + g) / (1 + i), v.yrsIn)) / (i - g);
+
+          const gap = nestEgg - reqCap;
+
+          // Top figures
+          el('endBalance').textContent = fmtCur(nestEgg);
+          el('totalPrincipal').textContent = fmtCur(totalPrincipal);
+          el('totalInterest').textContent = fmtCur(totalGrowth);
+
+          // Key stats
+          el('nestEgg').textContent = fmtCur(nestEgg);
+          el('requiredCap').textContent = fmtCur(reqCap);
+          const gapEl = el('gap');
+          const shortfallTile = document.getElementById('shortfallTile');
+
+          if (gap >= 0) {
+            gapEl.textContent = 'Surplus: ' + fmtCur(gap);
+            gapEl.className = 'pos';
+            shortfallTile.classList.remove('red-box');
+            shortfallTile.classList.add('green-box');
+          } else {
+            gapEl.textContent = 'Gap: ' + fmtCur(Math.abs(gap));
+            gapEl.className = 'neg';
+            shortfallTile.classList.remove('green-box');
+            shortfallTile.classList.add('red-box');
+          }
+
+          // Verdict (still visible on screen, hidden in PDF)
+          const verdict = document.getElementById('verdict');
+          verdict.textContent = gap>=0 ? 'On track' : 'Off track';
+          verdict.className = 'pill ' + (gap>=0 ? 'good' : 'warn');
+
+          // Years to retirement
+          el('yrsToRet').textContent = (v.yrsTo || 0).toString();
+
+          // Retirement split
+          el('oneThirdGross').textContent = fmtCur(nestEgg / 3);
+          el('twoThirdCap').textContent   = fmtCur(nestEgg * 2/3);
+
+          // Required monthly with annual escalation
+          const needFV = Math.max(reqCap - (v.currentSavings * Math.pow(1 + sim.r_m, v.yrsTo*12)), 0);
+          const factor = (function(){
+            const months = v.yrsTo*12;
+            let f = 0, pay = 1;
+            for(let y=0; y<v.yrsTo; y++){
+              for(let m=1; m<=12; m++){
+                const monthIndex = y*12 + m;
+                const remaining = months - monthIndex + 1;
+                f += pay * Math.pow(1 + sim.r_m, remaining);
+              }
+              pay *= (1 + v.gNom);
+            }
+            return f;
+          })();
+          const needMonthly = factor>0 ? (needFV / factor) : 0;
+
+          // % of current gross monthly salary
+          const monthlyGross = (v.salary || 0) / 12;
+          const needPct = monthlyGross > 0 ? (needMonthly / monthlyGross) * 100 : 0;
+
+          const addMonthly = Math.max(needMonthly - v.mContrib, 0);
+
+          el('needMonthly').textContent = fmtCur(needMonthly);
+          el('needMonthlyPct').textContent = monthlyGross > 0
+            ? `${needPct.toFixed(1)}% of monthly gross`
+            : '—';
+          el('addMonthly').textContent = fmtCur(addMonthly);
+
+          // Colour the "Additional monthly contribution" tile same as shortfall
+          const addMonthlyTile = document.getElementById('addMonthlyTile');
+          if (gap >= 0) {
+            addMonthlyTile.classList.remove('red-box');
+            addMonthlyTile.classList.add('green-box');
+          } else {
+            addMonthlyTile.classList.remove('green-box');
+            addMonthlyTile.classList.add('red-box');
+          }
+
+          renderCharts(sim, gap);
+
+          const errBox = el('err'); errBox.style.display='none'; errBox.textContent='';
+        } catch(e){
+          const errBox = el('err');
+          errBox.textContent = 'Something went wrong: ' + (e && e.message ? e.message : e);
+          errBox.style.display = 'block';
+          console.error(e);
+        }
+      }
+
+      // Events: auto-run on input & on load; buttons hidden in PDF
+      document.getElementById('dlPdf')?.addEventListener('click', ()=> window.print());
+      document.querySelectorAll('input, select').forEach(i=> i.addEventListener('input', calc));
+
+      // Initial calc once Chart.js is ready
+      const readyCheck = setInterval(()=>{ if (window.Chart) { clearInterval(readyCheck); calc(); } }, 30);
+    });
+  </script>
+</body>
+</html>
